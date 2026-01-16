@@ -1,0 +1,1649 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dependency Graph</title>
+  <style>
+    :root {
+      --bg-color: #0f111a;
+      --sidebar-bg: #161b22;
+      --sidebar-border: #1f242e;
+      --text-color: #e6edf3;
+      --text-muted: #8b949e;
+      --accent-color: #58a6ff;
+      --node-bg: rgba(20, 25, 30, 0.9);
+      --node-border: #444c56;
+      --link-color: #58a6ff;
+      --input-bg: #0d1117;
+      --input-border: #30363d;
+      --highlight-color: #e2e8f0;
+      --tech-accent: #2ea44f;
+      --tech-dim: #3fb950;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-color);
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* Sidebar Styles */
+    aside {
+      width: 300px;
+      background-color: var(--sidebar-bg);
+      border-right: 1px solid var(--sidebar-border);
+      display: flex;
+      flex-direction: column;
+      padding: 20px;
+      box-sizing: border-box;
+      z-index: 10;
+    }
+
+    h1,
+    h2,
+    h3 {
+      margin: 0 0 10px 0;
+      font-size: 16px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--text-muted);
+    }
+
+    .section {
+      margin-bottom: 24px;
+    }
+
+    .control-group {
+      margin-bottom: 12px;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 5px;
+      font-size: 15px;
+    }
+
+    select,
+    input[type="text"] {
+      width: 100%;
+      padding: 8px 12px;
+      background-color: var(--input-bg);
+      border: 1px solid var(--input-border);
+      border-radius: 6px;
+      color: var(--text-color);
+      font-size: 16px;
+      box-sizing: border-box;
+    }
+
+    select:focus,
+    input:focus {
+      outline: none;
+      border-color: var(--accent-color);
+    }
+
+    /* Main Canvas Area */
+    main {
+      flex-grow: 1;
+      position: relative;
+      overflow: hidden;
+      background-image: radial-gradient(#2d333b 1px, transparent 1px);
+      background-size: 20px 20px;
+      cursor: grab;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    main:active {
+      cursor: grabbing;
+    }
+
+    svg {
+      width: 100%;
+      height: 100%;
+    }
+
+    .node path.frame {
+      fill: var(--node-bg);
+      stroke: var(--node-border);
+      stroke-width: 1.5px;
+      fill-opacity: 0.95;
+      transition: stroke 0.2s, fill 0.2s, stroke-width 0.2s;
+    }
+
+    .node:hover path.frame {
+      stroke: var(--accent-color);
+      stroke-width: 2px;
+      fill: #1f242e;
+    }
+
+    .node path.header-bg {
+      fill: rgba(255, 255, 255, 0.05);
+      stroke: none;
+    }
+
+    .node text {
+      fill: var(--text-color);
+      font-family: monospace;
+      pointer-events: none;
+      /* text-anchor: middle; REMOVED to allow specific positioning */
+    }
+
+    .node text.main-label {
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      fill: #ffffff;
+      dominant-baseline: middle;
+      text-shadow: 0 0 5px rgba(0, 0, 0, 0.5);
+    }
+
+    .node text.meta-label {
+      font-size: 13px;
+      fill: var(--text-muted);
+      dominant-baseline: hanging;
+      font-family: "Courier New", Courier, monospace;
+      opacity: 0.8;
+    }
+
+    .node text.method-label {
+      font-family: "Courier New", Courier, monospace;
+      fill: var(--text-muted);
+      pointer-events: auto;
+      /* Enable hover for tooltips */
+      cursor: help;
+      /* Visual cue for tooltip */
+    }
+
+    .node text.return-object,
+    .node text.return-array,
+    .node text.return-enum {
+      pointer-events: auto;
+      cursor: pointer;
+    }
+
+    .link {
+      stroke: var(--link-color);
+      stroke-width: 1.5px;
+      stroke-opacity: 0.6;
+      fill: none;
+    }
+
+    .arrowhead {
+      fill: var(--link-color);
+    }
+
+    #zoom-controls {
+      position: absolute;
+      bottom: 20px;
+      right: 20px;
+      display: flex;
+      background: var(--sidebar-bg);
+      border: 1px solid var(--sidebar-border);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .btn {
+      padding: 8px 12px;
+      background: transparent;
+      border: none;
+      color: var(--text-color);
+      cursor: pointer;
+      border-right: 1px solid var(--sidebar-border);
+      font-size: 16px;
+    }
+
+    .btn:last-child {
+      border-right: none;
+    }
+
+    .btn:hover {
+      background-color: var(--node-bg);
+    }
+
+    .top-bar {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      display: flex;
+      gap: 10px;
+    }
+  </style>
+</head>
+
+<body>
+
+  <aside>
+    <div class="section">
+      <div class="control-group">
+        <input type="text" id="search-input" placeholder="🔍 Filter nodes...">
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>Filters</h3>
+      <div class="control-group">
+        <label for="service-filter">Service Name</label>
+        <select id="service-filter">
+          <option value="all">All Services</option>
+        </select>
+      </div>
+      <div class="control-group">
+        <label for="version-filter">Version</label>
+        <select id="version-filter">
+          <option value="all">All Versions</option>
+        </select>
+      </div>
+
+    </div>
+  </aside>
+
+  <main id="graph-container">
+    <div class="top-bar">
+    </div>
+    <svg id="graph-svg">
+      <defs>
+        <marker id="arrow" viewBox="0 -5 10 10" refX="10" refY="0" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M0,-5L10,0L0,5" class="arrowhead"></path>
+        </marker>
+      </defs>
+      <g id="zoom-layer"></g>
+    </svg>
+    <div id="zoom-controls">
+      <button class="btn" id="btn-zoom-in">+</button>
+      <button class="btn" id="btn-zoom-out">-</button>
+      <button class="btn" id="btn-reset">Reset Zoom</button>
+    </div>
+  </main>
+
+  <script>
+    let GLOBAL_DEFINITIONS = {}; // {{ GLOBAL_DEFINITIONS_DATA }}
+
+    // Service Data Slots
+    let BUCHUNG_DATA = []; // {{ BUCHUNG_GRAPH_DATA }}
+    let DATALAKE_DATA = []; // {{ DATALAKE_GRAPH_DATA }}
+    let DEVICETOKEN_DATA = []; // {{ DEVICETOKEN_GRAPH_DATA }}
+    let KUNDENKONTO_DATA = []; // {{ KUNDENKONTO_GRAPH_DATA }}
+    let LOCATION_DATA = []; // {{ LOCATION_GRAPH_DATA }}
+    let PRIVATKUNDE_DATA = []; // {{ PRIVATKUNDE_GRAPH_DATA }}
+    let REISEN_DATA = []; // {{ REISEN_GRAPH_DATA }}
+    let REISEWUNSCH_DATA = []; // {{ REISEWUNSCH_GRAPH_DATA }}
+    let STAMMDATEN_DATA = []; // {{ STAMMDATEN_GRAPH_DATA }}
+    let WARENKORB_DATA = []; // {{ WARENKORB_GRAPH_DATA }}
+    let ZAHLUNG_DATA = []; // {{ ZAHLUNG_GRAPH_DATA }}
+
+    let RAW_DATA = [
+      ...BUCHUNG_DATA,
+      ...DATALAKE_DATA,
+      ...DEVICETOKEN_DATA,
+      ...KUNDENKONTO_DATA,
+      ...LOCATION_DATA,
+      ...PRIVATKUNDE_DATA,
+      ...REISEN_DATA,
+      ...REISEWUNSCH_DATA,
+      ...STAMMDATEN_DATA,
+      ...WARENKORB_DATA,
+      ...ZAHLUNG_DATA,
+    ];
+
+    // --- MOCK DATA FOR TESTING ---
+    if (typeof RAW_DATA === 'undefined' || (typeof RAW_DATA === 'object' && Object.keys(RAW_DATA).length === 0 && !Array.isArray(RAW_DATA))) {
+      console.warn('Using MOCK DATA');
+      RAW_DATA = [
+        [
+          {
+            node: { name: 'AppModule', containerName: 'core-service', version: '1.0.0' },
+            dependencies: [
+              { name: 'GraphQLModule', containerName: 'core-service', version: '1.0.0' },
+              { name: 'RecipesModule', containerName: 'recipe-service', version: '2.1.0' },
+              { name: 'IamModule', containerName: 'auth-service', version: '1.2.0' },
+            ],
+          },
+          {
+            node: { name: 'GraphQLModule', containerName: 'core-service', version: '1.0.0' },
+            dependencies: [
+              { name: 'GraphQLSchemaBuilderModule', containerName: 'core-service', version: '1.0.0' },
+            ],
+          },
+          {
+            node: { name: 'RecipesModule', containerName: 'recipe-service', version: '2.1.0' },
+            dependencies: [
+              { name: 'InternalCoreModule', containerName: 'core-service', version: '1.0.0' },
+            ],
+          },
+          {
+            node: { name: 'IamModule', containerName: 'auth-service', version: '1.2.0' },
+            dependencies: [
+              { name: 'InternalCoreModule', containerName: 'core-service', version: '1.0.0' },
+            ],
+          },
+          {
+            node: { name: 'InternalCoreModule', containerName: 'core-service', version: '1.0.0' },
+            dependencies: [],
+          },
+        ],
+      ];
+    }
+
+    class GraphVis {
+      constructor() {
+        this.svg = document.getElementById('graph-svg');
+        this.width = this.svg.clientWidth;
+        this.height = this.svg.clientHeight;
+        this.layer = document.getElementById('zoom-layer');
+        this.nodes = [];
+        this.links = [];
+
+        this.scale = 0.512; // 3 steps zoom out (0.8^3)
+        this.translateX = 40; // Initial padding
+        this.scale = 0.512; // 3 steps zoom out (0.8^3)
+        this.translateX = 40; // Initial padding
+        this.translateY = 40;
+
+        this.dragState = { isDragging: false, node: null, startX: 0, startY: 0, hasDragged: false };
+        this.panState = { isPanning: false, startX: 0, startY: 0 };
+        this.expandedReturns = new Set();
+
+        this.setupEventListeners();
+        this.processData();
+
+        window.addEventListener('resize', () => {
+          this.width = this.svg.clientWidth;
+          this.height = this.svg.clientHeight;
+          this.render();
+        });
+      }
+
+      processData() {
+        // Flatten data
+        const allNodes = new Map();
+        const allLinks = [];
+
+        const trees = Array.isArray(RAW_DATA) ? RAW_DATA : [RAW_DATA];
+
+        trees.forEach(tree => {
+          // Handle new structure: Array of { node, dependencies }
+          if (Array.isArray(tree)) {
+            tree.forEach(item => {
+              const sourceNode = item.node;
+              const dependencies = item.dependencies;
+
+              if (!allNodes.has(sourceNode.name)) {
+                allNodes.set(sourceNode.name, {
+                  id: sourceNode.name,
+                  containerName: sourceNode.containerName,
+                  version: sourceNode.version,
+                  width: 0, height: 0,
+                  methods: sourceNode.methods || [],
+                  showDetails: false,
+                });
+              } else {
+                // Update metadata if we previously saw it as a dependency (unknown metadata)
+                const node = allNodes.get(sourceNode.name);
+                if (node.containerName === 'unknown' && sourceNode.containerName) {
+                  node.containerName = sourceNode.containerName;
+                  node.version = sourceNode.version;
+                }
+                if ((!node.methods || node.methods.length === 0) && sourceNode.methods && sourceNode.methods.length > 0) {
+                  node.methods = sourceNode.methods;
+                }
+              }
+
+              dependencies.forEach(dep => {
+                if (!allNodes.has(dep.name)) {
+                  allNodes.set(dep.name, {
+                    id: dep.name,
+                    containerName: dep.containerName,
+                    version: dep.version,
+                    width: 0, height: 0,
+                    methods: [], // Dependencies usually don't carry methods, will be filled when processed as sourceNode
+                    showDetails: false,
+                  });
+                } else {
+                  const node = allNodes.get(dep.name);
+                  if (node.containerName === 'unknown' && dep.containerName) {
+                    node.containerName = dep.containerName;
+                    node.version = dep.version;
+                  }
+                }
+
+                // Avoid duplicates
+                const linkExists = allLinks.some(l => l.source === sourceNode.name && l.target === dep.name);
+                if (!linkExists) {
+                  allLinks.push({ source: sourceNode.name, target: dep.name });
+                }
+              });
+            });
+          } else {
+            console.warn('Unknown tree structure encountered', tree);
+          }
+        });
+
+        this.allNodesData = Array.from(allNodes.values());
+        this.allLinksData = allLinks;
+
+        this.populateFilters();
+        this.filterData();
+      }
+
+      populateFilters() {
+        const services = new Set();
+
+        this.allNodesData.forEach(node => {
+          if (node.containerName && node.containerName !== 'unknown') services.add(node.containerName);
+        });
+
+        const serviceSelect = document.getElementById('service-filter');
+        // Clear existing options except the first one
+        while (serviceSelect.options.length > 1) {
+          serviceSelect.remove(1);
+        }
+
+        services.forEach(s => {
+          const opt = document.createElement('option');
+          opt.value = s;
+          opt.textContent = s;
+          serviceSelect.appendChild(opt);
+        });
+
+        // Initial population of versions
+        this.updateVersionOptions('all');
+
+        serviceSelect.addEventListener('change', () => {
+          this.updateVersionOptions(serviceSelect.value);
+          this.filterData();
+        });
+
+        const versionSelect = document.getElementById('version-filter');
+        versionSelect.addEventListener('change', () => this.filterData());
+        document.getElementById('search-input').addEventListener('input', () => this.filterData());
+
+      }
+
+      updateVersionOptions(selectedService) {
+        const versionSelect = document.getElementById('version-filter');
+        const currentVersion = versionSelect.value;
+
+        // Clear existing options except "All Versions"
+        while (versionSelect.options.length > 1) {
+          versionSelect.remove(1);
+        }
+
+        const versions = new Set();
+        this.allNodesData.forEach(node => {
+          if (selectedService === 'all' || node.containerName === selectedService) {
+            if (node.version && node.version !== 'unknown') {
+              versions.add(node.version);
+            }
+          }
+        });
+
+        // Sort versions semantically if possible, or just alphabetically
+        const sortedVersions = Array.from(versions).sort().reverse();
+
+        sortedVersions.forEach(v => {
+          const opt = document.createElement('option');
+          opt.value = v;
+          opt.textContent = v;
+          versionSelect.appendChild(opt);
+        });
+
+        // Try to preserve selection if valuable, else reset to 'all'
+        // If the previously selected version is still in the list, keep it.
+        // Otherwise, switch to 'all'.
+        if (versions.has(currentVersion)) {
+          versionSelect.value = currentVersion;
+        } else {
+          versionSelect.value = 'all';
+        }
+      }
+
+      getExpandedSet(nodeIds, includeRelated = true) {
+        if (!includeRelated) return nodeIds;
+
+        const expanded = new Set(nodeIds);
+        let added = true;
+        let iterations = 0;
+
+        while (added && iterations < 50) { // Limit increased to ensure deep chains are shown
+          added = false;
+          const currentIds = new Set(expanded);
+
+          this.allLinksData.forEach(l => {
+            const hasSource = currentIds.has(l.source);
+            const hasTarget = currentIds.has(l.target);
+
+            if (hasSource && !hasTarget) {
+              expanded.add(l.target);
+              added = true;
+            }
+            // Optional: Include upstream parents?
+            // if (!hasSource && hasTarget) { expanded.add(l.source); added = true; }
+          });
+          iterations++;
+        }
+        return expanded;
+      }
+
+      filterData() {
+        const serviceFilter = document.getElementById('service-filter').value;
+        const versionFilter = document.getElementById('version-filter').value;
+        const searchQuery = document.getElementById('search-input').value.toLowerCase();
+        const includeRelated = true;
+
+        // 1. Establish the "Base Context" (Service/Version Filter)
+        // These are the nodes that *strictly* match selected dropdowns.
+        // If "all" is selected, everything is valid context.
+        const baseContextNodes = this.allNodesData.filter(node => {
+          if (serviceFilter !== 'all' && node.containerName !== serviceFilter) return false;
+          if (versionFilter !== 'all' && node.version !== versionFilter) return false;
+          return true;
+        });
+
+        const baseContextIds = new Set(baseContextNodes.map(n => n.id));
+
+        // 2. Expand Context (Find dependencies of the base context)
+        // This creates the "Visible Universe" - everything relevant to the selected service/version.
+        // If we limited search strictly to baseContextIds, we couldn't find dependencies that are shown.
+        const visibleUniverseIds = this.getExpandedSet(baseContextIds, includeRelated);
+
+        let finalNodeIds = new Set();
+
+        // 3. Apply Search *within* the Visible Universe
+        if (searchQuery) {
+          // Find nodes in the universe that match the search query
+          const matchedInUniverse = [];
+          visibleUniverseIds.forEach(id => {
+            const node = this.allNodesData.find(n => n.id === id);
+            if (!node) return;
+
+            let matchFound = false;
+
+            // 1. Check ID
+            if (node.id.toLowerCase().includes(searchQuery)) matchFound = true;
+
+            // 2. Check Return Structure Only (User request)
+            if (!matchFound && node.methods) {
+              for (const method of node.methods) {
+                let rStruct = method.returnStructure;
+                if (rStruct && rStruct.toString().startsWith('REF:') && typeof GLOBAL_DEFINITIONS !== 'undefined') {
+                  rStruct = GLOBAL_DEFINITIONS[rStruct] || rStruct;
+                }
+
+                if (rStruct && rStruct.toString().toLowerCase().includes(searchQuery)) {
+                  matchFound = true;
+                  break;
+                }
+              }
+            }
+
+            if (matchFound) {
+              matchedInUniverse.push(id);
+            }
+          });
+
+          // 4. Expand the Search Results (show their context)
+          // If I searched for a dependency, I want to see its connections too.
+          finalNodeIds = this.getExpandedSet(new Set(matchedInUniverse), includeRelated);
+
+        } else {
+          // No search, just show the universe
+          finalNodeIds = visibleUniverseIds;
+        }
+
+        this.nodes = this.allNodesData.filter(n => finalNodeIds.has(n.id));
+        const nodeIds = new Set(this.nodes.map(n => n.id));
+
+        this.links = this.allLinksData.filter(l => nodeIds.has(l.source) && nodeIds.has(l.target))
+          .map(l => ({
+            source: this.nodes.find(n => n.id === l.source),
+            target: this.nodes.find(n => n.id === l.target),
+          }));
+
+        // Check zoom level again as node set changed, but usually we just re-layout
+        this.computeLayout();
+        this.render();
+
+        const isFiltered = (serviceFilter !== 'all' || versionFilter !== 'all' || searchQuery.length > 0);
+        this.centerGraph(isFiltered);
+      }
+
+      computeLayout() {
+        // A simple Layered Graph Layout (DFS-based)
+
+        // 0. Pre-calculate dimensions for all nodes so we have accurate sizes for layout
+        this.calculateAllNodeDimensions();
+
+        // 1. Build Adjacency List & Incoming Counts
+        const adj = new Map();
+        const incomingCount = new Map();
+        this.nodes.forEach(n => {
+          adj.set(n.id, []);
+          incomingCount.set(n.id, 0);
+        });
+
+        this.links.forEach(l => {
+          adj.get(l.source.id).push(l.target);
+          incomingCount.set(l.target.id, (incomingCount.get(l.target.id) || 0) + 1);
+        });
+
+        // Sort children by name for deterministic traversal
+        adj.forEach(children => children.sort((a, b) => a.id.localeCompare(b.id)));
+
+        // 2. Assign Layers (Rank - X Coordinate)
+        // We use a "Longest Path" approach via Stack (DFS-ish)
+        const stack = this.nodes.filter(n => incomingCount.get(n.id) === 0);
+        // Sort roots for deterministic start
+        stack.sort((a, b) => a.id.localeCompare(b.id));
+
+        if (stack.length === 0 && this.nodes.length > 0) stack.push(this.nodes[0]);
+
+        const layers = new Map();
+        stack.forEach(n => layers.set(n.id, 0));
+
+        // Clone stack for loop to avoid mutation issues if we needed strictly separate passes
+        const rankStack = [...stack];
+
+        while (rankStack.length > 0) {
+          const node = rankStack.pop();
+          const layer = layers.get(node.id);
+          const children = adj.get(node.id);
+
+          children.forEach(child => {
+            const currentChildLayer = layers.get(child.id) || 0;
+            if (layer + 1 > currentChildLayer) {
+              layers.set(child.id, layer + 1);
+              // Re-push child to update its descendants if its layer changed
+              // This ensures "Longest Path"
+              rankStack.push(child);
+            }
+          });
+        }
+
+        this.nodes.forEach(node => {
+          if (!layers.has(node.id)) layers.set(node.id, 0);
+        });
+
+        // 3. Compute DFS Order (Vertical - Y Coordinate sorting)
+        // This ensures branches are kept together visually
+        const dfsOrder = new Map();
+        let sequence = 0;
+        const visited = new Set();
+
+        const performDFS = (node) => {
+          if (visited.has(node.id)) return;
+          visited.add(node.id);
+          dfsOrder.set(node.id, sequence++);
+
+          const children = adj.get(node.id);
+          children.forEach(child => performDFS(child));
+        };
+
+        // Start DFS from roots (and then any unvisited nodes for disconnected components)
+        const roots = this.nodes.filter(n => incomingCount.get(n.id) === 0)
+          .sort((a, b) => a.id.localeCompare(b.id));
+
+        roots.forEach(performDFS);
+        this.nodes.forEach(n => {
+          if (!visited.has(n.id)) performDFS(n);
+        });
+
+        // 4. Group & Position
+        const layerGroups = [];
+        layers.forEach((layer, nodeId) => {
+          if (!layerGroups[layer]) layerGroups[layer] = [];
+          const node = this.nodes.find(n => n.id === nodeId);
+          layerGroups[layer].push(node);
+        });
+
+        const COLUMN_GAP = 70;
+        let currentBoundaryX = 0;
+
+        layerGroups.forEach((nodesInLayer, layerIndex) => {
+          // Critical: Sort by DFS sequence, NOT name
+          nodesInLayer.sort((a, b) => {
+            const orderA = dfsOrder.get(a.id);
+            const orderB = dfsOrder.get(b.id);
+            return orderA - orderB;
+          });
+
+          let layerWidth = 0;
+          nodesInLayer.forEach(n => {
+            if (n.width > layerWidth) layerWidth = n.width;
+          });
+
+          const layerCenterX = currentBoundaryX + layerWidth;
+
+          let currentY = 0;
+          let totalHeight = 0;
+          nodesInLayer.forEach(n => totalHeight += n.height + 40);
+          totalHeight -= 40;
+
+          currentY = -totalHeight / 2;
+
+          nodesInLayer.forEach((node) => {
+            node.x = layerCenterX;
+            node.y = currentY + node.height / 2;
+            currentY += node.height + 40;
+          });
+
+          currentBoundaryX += layerWidth + COLUMN_GAP;
+        });
+      }
+
+      calculateAllNodeDimensions() {
+        this.nodes.forEach(node => {
+          node.width = this.getNodeWidth(node);
+          node.height = this.getNodeHeight(node);
+        });
+      }
+
+      resolveTypeNode(returnStructure) {
+        if (!returnStructure) return null;
+
+        // If it's a REF string, resolve it.
+        if (typeof returnStructure === 'string' && returnStructure.startsWith('REF:')) {
+          const refId = returnStructure;
+          if (typeof GLOBAL_DEFINITIONS !== 'undefined' && GLOBAL_DEFINITIONS[refId]) {
+            // Recursively resolve in case of deep references? Usually flat.
+            return this.resolveTypeNode(GLOBAL_DEFINITIONS[refId]);
+          }
+          return { kind: 'primitive', type: '(Reference not found)' };
+        }
+
+        // If it's already an object, return it.
+        if (typeof returnStructure === 'object') return returnStructure;
+
+        // If simple string (primitive fallback)
+        return { kind: 'primitive', type: returnStructure };
+      }
+
+      getTypeNodeDimensions(typeNode, pathPrefix, depth = 0) {
+        const resolved = this.resolveTypeNode(typeNode);
+        if (!resolved) return { width: 0, height: 0 };
+
+        const lineHeight = 20;
+        const indent = 15;
+        const charWidth = 9; // Approx
+
+        if (resolved.kind === 'primitive') {
+          return { width: resolved.type.length * charWidth, height: lineHeight };
+        }
+
+        if (resolved.kind === 'reference') {
+          // Should have been resolved? Or maybe explicit generic reference
+          return { width: (resolved.type.length + 20) * charWidth, height: lineHeight };
+        }
+
+        if (resolved.kind === 'promise') {
+          const innerDim = this.getTypeNodeDimensions(resolved.type, pathPrefix, depth);
+          // "Promise<" + inner + ">"
+          const wrapperWidth = ("Promise<".length + 1) * charWidth;
+          return { width: wrapperWidth + innerDim.width, height: innerDim.height };
+        }
+
+        if (resolved.kind === 'array') {
+          const dim = this.getTypeNodeDimensions(resolved.elementType, pathPrefix, depth);
+          return { width: dim.width + 20, height: dim.height }; // Simplified
+        }
+
+        if (resolved.kind === 'union') {
+          // Assume single line for now if simple, or multi-line?
+          // Let's assume union is displayed as "A | B" (primitive-like) for simplicity unless we want deep?
+          // Let's try to sum widths?
+          let w = 0;
+          resolved.types.forEach(t => w += this.getTypeNodeDimensions(t, pathPrefix, depth).width + 30);
+          return { width: w, height: lineHeight };
+        }
+
+        if (resolved.kind === 'object') {
+          const isExpanded = this.expandedReturns.has(pathPrefix);
+          const name = resolved.type || 'Object';
+          const summary = `${name} { ... }`;
+          const summaryWidth = (summary.length + 3) * charWidth;
+
+          if (!isExpanded) {
+            return { width: summaryWidth, height: lineHeight };
+          } else {
+            let totalHeight = lineHeight; // Header: "Name {"
+            let maxWidth = (name.length + 2) * charWidth;
+
+            if (resolved.properties) {
+              resolved.properties.forEach(prop => {
+                const propPath = `${pathPrefix}:${prop.name}`;
+                const dim = this.getTypeNodeDimensions(prop.type, propPath, depth + 1);
+                totalHeight += dim.height;
+                const propLineW = (indent * (depth + 1)) + ((prop.name.length + 2) * charWidth) + dim.width;
+                if (propLineW > maxWidth) maxWidth = propLineW;
+              });
+            }
+            totalHeight += lineHeight; // Footer "}"
+            return { width: maxWidth, height: totalHeight };
+          }
+        }
+
+        if (resolved.kind === 'enum') {
+          const isExpanded = this.expandedReturns.has(pathPrefix);
+          const name = resolved.type || 'Enum';
+          if (!isExpanded) return { width: (name.length + 5) * charWidth, height: lineHeight };
+
+          let h = lineHeight;
+          let w = (name.length + 5) * charWidth;
+          resolved.members.forEach(m => {
+            h += lineHeight;
+            const mw = (m.length + indent * (depth + 1)) * charWidth;
+            if (mw > w) w = mw;
+          });
+          h += lineHeight;
+          return { width: w, height: h };
+        }
+
+        // Default
+        return { width: 100, height: 20 };
+      }
+
+      getNodeHeight(node) {
+        const headerHeight = 80;
+        const padding = 15;
+        const baseHeight = headerHeight + padding;
+        const methodLineHeight = 26;
+
+        // Detail view constants
+        const detailPadding = 10;
+        const definitionLineHeight = 22;
+        const returnStructureLineHeight = 20;
+
+        if (!node.methods || node.methods.length === 0) {
+          return baseHeight + 10;
+        }
+
+        if (!node.showDetails) {
+          return baseHeight + 10 + (node.methods.length * methodLineHeight);
+        } else {
+          // Calculate expanded height
+          let totalMethodHeight = 0;
+          node.methods.forEach((method, methodIndex) => {
+            totalMethodHeight += methodLineHeight; // Name line
+
+            if (typeof method === 'object') {
+              // Definition is now inline, so no extra height added here
+              // totalMethodHeight += definitionLineHeight + 4;
+
+              // Return Structure
+              if (method.returnStructure) {
+                const rootPath = `${node.id}-${methodIndex}`;
+                const isExpanded = this.expandedReturns.has(rootPath);
+
+                // Always add summary line height (20)
+                // If expanded, add the full calculated height of the type node.
+                // Note: getTypeNodeDimensions returns total height including its own nestedness.
+                // If we display summary AND expanded content? verify render logic.
+                // render logic: if promise, it renders inline-ish.
+                // if expanded object: renders summary + properties.
+
+                // Let's use getTypeNodeDimensions directly.
+                const dims = this.getTypeNodeDimensions(method.returnStructure, rootPath, 0);
+
+                // Wait, getTypeNodeDimensions returns height of the *content*.
+                // Does it include the summary line?
+                // In 'object' case: if not expanded, returns summary height (20). 
+                // If expanded, returns header + props + footer.
+                // So simply adding dims.height is correct.
+
+                totalMethodHeight += dims.height;
+              }
+            }
+            totalMethodHeight += 15; // Gap between methods
+          });
+          return baseHeight + Math.max(10, totalMethodHeight);
+        }
+      }
+
+      getNodeWidth(node) {
+        const titleWidth = (node.id.length * 15) + 40; // Approx
+        let maxContent = titleWidth;
+        const detailCharWidth = 8.5; // Slightly compressed monospace
+
+        if (node.methods) {
+          node.methods.forEach((m, methodIdx) => {
+            const methodName = m.name || m;
+
+            // Basic Width: "+ MethodName"
+            let methodWidth = (`+ ${methodName}`).length * detailCharWidth;
+            if (methodWidth > maxContent) maxContent = methodWidth;
+
+            // Only account for definition / returns if details are shown
+            if (node.showDetails && typeof m === 'object') {
+              // Check definition (signature) width
+              // Assuming it renders somewhat inline or we just want to ensure space for it if it were long
+              if (m.definition) {
+                const defWidth = (`+ ${methodName}${m.definition}`).length * detailCharWidth;
+                if (defWidth > maxContent) maxContent = defWidth;
+              }
+
+              if (m.returnStructure) {
+                const rootPath = `${node.id}-${methodIdx}`;
+                const dim = this.getTypeNodeDimensions(m.returnStructure, rootPath, 0);
+                const fullWidth = dim.width + 40; // padding
+                if (fullWidth > maxContent) maxContent = fullWidth;
+              }
+            }
+          });
+        }
+        return Math.max(220, maxContent + 30);
+      }
+
+      getEstimatedTextWidths(node) {
+        const titleCharWidth = 14;
+        const normalCharWidth = 10;
+        const titleLen = node.id.length * titleCharWidth;
+        const metaString = `${node.containerName}${node.version && node.version !== 'unknown' ? ' / ' + node.version : ''} `;
+        const metaLen = metaString.length * normalCharWidth;
+        return { titleLen, metaLen };
+      }
+
+
+      updateZoom(scaleChange, centerPoint) {
+        let newScale = this.scale * scaleChange;
+        newScale = Math.min(Math.max(0.01, newScale), 5); // Limit zoom levels
+
+        // If no center point provided (e.g. buttons), zoom to center of viewport
+        if (!centerPoint) {
+          centerPoint = { x: this.width / 2, y: this.height / 2 };
+        }
+
+        // Calculate new translation to keep centerPoint stationary
+        // Calculate new translation to keep centerPoint stationary
+        const scaleRatio = newScale / this.scale;
+        this.translateX = centerPoint.x - (centerPoint.x - this.translateX) * scaleRatio;
+        this.translateY = centerPoint.y - (centerPoint.y - this.translateY) * scaleRatio;
+
+        this.scale = newScale;
+        this.render();
+      }
+
+      centerGraph(isFiltered = false) {
+        if (this.nodes.length === 0) {
+          this.translateY = this.height / 2;
+          this.render();
+          return;
+        }
+
+        if (isFiltered) {
+          // Calculate Bounding Box of visible nodes
+          let minX = Infinity, maxX = -Infinity;
+          let minY = Infinity, maxY = -Infinity;
+
+          this.nodes.forEach(node => {
+            const w = node.width;
+            const h = node.height;
+
+            const left = node.x - w / 2;
+            const right = node.x + w / 2;
+            const top = node.y - h / 2;
+            const bottom = node.y + h / 2;
+
+            if (left < minX) minX = left;
+            if (right > maxX) maxX = right;
+            if (top < minY) minY = top;
+            if (bottom > maxY) maxY = bottom;
+          });
+
+          const midY = (minY + maxY) / 2;
+          // Align left edge to 40px padding
+          this.translateX = 40 - (minX * this.scale);
+
+          // Center vertically in viewport
+          this.translateY = (this.height / 2) - (midY * this.scale);
+
+        } else {
+          // Default behavior: Center based on first node (root-ish)
+          const node = this.nodes[0];
+          this.translateX = 40; // Add some padding
+          this.translateY = (this.height / 2) - (node.y * this.scale);
+        }
+
+        this.render();
+      }
+
+      // Helper to get exact text width for SVG
+      getExactTextWidth(text, fontFamily, fontSize) {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        const textElement = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        textElement.textContent = text;
+        textElement.style.fontFamily = fontFamily;
+        textElement.style.fontSize = `${fontSize}px`;
+        svg.appendChild(textElement);
+        document.body.appendChild(svg); // Must be in DOM to measure
+        const width = textElement.getBBox().width;
+        document.body.removeChild(svg);
+        return width;
+      }
+
+      createHighlightedLabel(text, x, y, cssClass, anchor, styleProps = {}, query = null) {
+        /*
+         styleProps: {
+           fontSize: number (px),
+           fontFamily: string,
+           fill: string,
+           pointerEvents: string,
+           id: string (optional selector)
+         }
+        */
+
+        const fontSize = styleProps.fontSize || 16;
+        const fontFamily = styleProps.fontFamily || 'monospace';
+        const fill = styleProps.fill || 'var(--text-color)';
+        // If query is strictly null, we disable highlighting.
+        // If query is undefined (or not passed), we might default to global search?
+        // Better to be explicit: defaulting to null means no highlight unless requested.
+        const searchQuery = query ? query.trim().toLowerCase() : null;
+
+        // Create a standalone container for this label
+        const container = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+
+        // Apply pointer events to container if specified
+        if (styleProps.pointerEvents) {
+          container.style.pointerEvents = styleProps.pointerEvents;
+        }
+
+        // Calculate matches
+        const matches = [];
+        if (searchQuery && searchQuery.length > 0) {
+          // Strict exact match (case-insensitive) as requested by user
+          if (text.toLowerCase() === searchQuery) {
+            matches.push({ start: 0, end: text.length });
+          }
+        }
+
+        // 1. Text Element Construction
+        const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        t.setAttribute('x', x);
+        t.setAttribute('y', y);
+        t.classList.add(cssClass);
+        if (anchor) t.setAttribute('text-anchor', anchor);
+
+        // Apply styles to text element
+        Object.keys(styleProps).forEach(k => {
+          if (k === 'fontSize') t.style.fontSize = `${styleProps[k]}px`;
+          else if (k !== 'id' && k !== 'pointerEvents') t.style[k] = styleProps[k];
+        });
+
+        // 2. Render logic
+        if (matches.length === 0) {
+          // Simple Text
+          t.textContent = text;
+          container.appendChild(t);
+          return container;
+        }
+
+        // Complex Render (Highlights)
+        const totalWidth = this.getExactTextWidth(text, fontFamily, fontSize);
+        let startX = x;
+
+        // Adjust startX based on anchor
+        if (anchor === 'middle') {
+          startX = x - (totalWidth / 2);
+        } else if (anchor === 'end') {
+          startX = x - totalWidth;
+        }
+
+        // Draw Rects (Background)
+        matches.forEach(match => {
+          const preMatchText = text.substring(0, match.start);
+          const matchText = text.substring(match.start, match.end);
+
+          const preWidth = this.getExactTextWidth(preMatchText, fontFamily, fontSize);
+          const matchWidth = this.getExactTextWidth(matchText, fontFamily, fontSize);
+
+          const rectX = startX + preWidth;
+
+          let rectY = y - fontSize;
+          if (cssClass === 'main-label') {
+            rectY = y - (fontSize * 0.5);
+          } else if (cssClass === 'meta-label') {
+            rectY = y;
+          } else {
+            rectY = y - (fontSize * 0.8);
+          }
+
+          const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+          rect.setAttribute('x', rectX);
+          rect.setAttribute('y', rectY);
+          rect.setAttribute('width', matchWidth);
+          rect.setAttribute('height', fontSize + 2);
+          rect.setAttribute('fill', 'yellow');
+          rect.style.pointerEvents = 'none';
+          container.appendChild(rect);
+        });
+
+        // Draw Text segments (Foreground)
+        // Since we only do exact match, the whole text is one segment
+        const spanMatch = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
+        spanMatch.textContent = text;
+        spanMatch.setAttribute('fill', 'black');
+        t.appendChild(spanMatch);
+
+        container.appendChild(t);
+        return container;
+      }
+
+      onNodeMouseDown(e, node) {
+        // Dragging disabled in this view to rely on auto-layout
+      }
+
+      onNodeClick(e, node) {
+        e.stopPropagation();
+        const searchInput = document.getElementById('search-input');
+        searchInput.value = node.id;
+        searchInput.dispatchEvent(new Event('input'));
+      }
+
+      toggleReturnExpansion(e, path) {
+        e.stopPropagation();
+        if (this.expandedReturns.has(path)) {
+          this.expandedReturns.delete(path);
+        } else {
+          this.expandedReturns.add(path);
+        }
+        this.calculateAllNodeDimensions();
+        this.render();
+      }
+
+      getTypeNodeText(typeNode) {
+        const resolved = this.resolveTypeNode(typeNode);
+        if (!resolved) return 'any';
+        if (resolved.kind === 'primitive') return resolved.type;
+        if (resolved.kind === 'reference') return resolved.type;
+        if (resolved.kind === 'promise') return `Promise<${this.getTypeNodeText(resolved.type)}>`;
+        if (resolved.kind === 'array') return this.getTypeNodeText(resolved.elementType) + '[]';
+        if (resolved.kind === 'union') return resolved.types.map(t => this.getTypeNodeText(t)).join(' | ');
+        if (resolved.kind === 'object') return resolved.type || 'Object';
+        if (resolved.kind === 'enum') return resolved.type || 'Enum';
+        return 'any';
+      }
+
+      renderTypeNode(container, typeNode, x, y, pathPrefix, depth = 0, searchQuery = null) {
+        const resolved = this.resolveTypeNode(typeNode);
+        if (!resolved) return y;
+
+        const lineHeight = 20;
+        const indent = 10;
+        const charWidth = 9;
+        const currentIndent = x + (indent * depth);
+
+        const baseStyle = {
+          fontSize: 14,
+          fontFamily: 'Consolas, monospace',
+          fill: 'var(--accent-color)',
+          whiteSpace: 'pre',
+        };
+
+        if (resolved.kind === 'primitive' || resolved.kind === 'reference') {
+          const text = resolved.type;
+          const g = this.createHighlightedLabel(text, currentIndent, y, 'return-primitive', 'start', baseStyle, searchQuery);
+          container.appendChild(g);
+          return y + lineHeight;
+        }
+
+        if (resolved.kind === 'promise') {
+          // Render "Promise<"
+          const prefix = "Promise<";
+          const g = this.createHighlightedLabel(prefix, currentIndent, y, 'return-promise-start', 'start', baseStyle, searchQuery);
+          container.appendChild(g);
+
+          const prefixWidth = prefix.length * charWidth;
+
+          // Render Inner Type recursively (inline-ish)
+          // We cheat a bit: recursive render returns Next Y.
+          // If inner is expanded object, it takes space down.
+          const innerY = this.renderTypeNode(container, resolved.type, currentIndent + prefixWidth, y, pathPrefix, 0, searchQuery);
+
+          // Render ">"
+          // Where? If inner is object/expanded, innerY > y + lineHeight.
+          // Ideally ">" should be after the last line of inner? Or just after the summary?
+          // If expanded, "Promise< Object { ... } >"?
+          // It's tricky to align closing bracket if inner expanded.
+          // For now, let's just append ">" at the end of the first line approx?
+          // Or if expanded, maybe we don't need strict ">"?
+          // Let's simplified: render inner. If inner multiline, ">" might be misplaced.
+          // Users care about Expanding the inner type.
+
+          // If inner is object invoked with renderTypeNode, it renders "▶ Name" at (x,y).
+          // So "Promise<" then "▶ Name".
+
+          return Math.max(y + lineHeight, innerY);
+        }
+
+        if (resolved.kind === 'array') {
+          const isExpanded = this.expandedReturns.has(pathPrefix);
+          const arrow = isExpanded ? '▼' : '▶';
+          const text = `${arrow} Array[]`;
+
+          const g = this.createHighlightedLabel(text, currentIndent, y, 'return-array', 'start', {
+            ...baseStyle,
+            cursor: 'pointer',
+          }, searchQuery);
+          g.addEventListener('click', (e) => this.toggleReturnExpansion(e, pathPrefix));
+          container.appendChild(g);
+
+          if (isExpanded) {
+            return this.renderTypeNode(container, resolved.elementType, x, y + lineHeight, pathPrefix + '[]', depth + 1, searchQuery);
+          }
+          return y + lineHeight;
+        }
+
+        if (resolved.kind === 'union') {
+          const text = resolved.types.map(t => this.getTypeNodeText(t)).join(' | ');
+          const g = this.createHighlightedLabel(text, currentIndent, y, 'return-union', 'start', baseStyle, searchQuery);
+          container.appendChild(g);
+          return y + lineHeight;
+        }
+
+        if (resolved.kind === 'object') {
+          const isExpanded = this.expandedReturns.has(pathPrefix);
+          const name = resolved.type || 'Object';
+          const arrow = isExpanded ? '▼' : '▶';
+
+          let text = `${arrow} ${name} { ... }`;
+          if (isExpanded) {
+            text = `${arrow} ${name} {`;
+          }
+
+          const g = this.createHighlightedLabel(text, currentIndent, y, 'return-object', 'start', {
+            ...baseStyle,
+            cursor: 'pointer',
+          }, searchQuery);
+          g.addEventListener('click', (e) => this.toggleReturnExpansion(e, pathPrefix));
+          container.appendChild(g);
+
+          let nextY = y + lineHeight;
+
+          if (isExpanded) {
+            if (resolved.properties) {
+              resolved.properties.forEach(prop => {
+                const propPath = `${pathPrefix}:${prop.name}`;
+
+                // Render property name
+                const propIndent = currentIndent + indent;
+                const propNameText = `${prop.name}${prop.optional ? '?' : ''}: `;
+
+                const nameGroup = this.createHighlightedLabel(propNameText, propIndent, nextY, 'prop-name', 'start', {
+                  ...baseStyle,
+                  fill: '#ecc',
+                }, searchQuery);
+                container.appendChild(nameGroup);
+
+                const nameWidth = propNameText.length * charWidth;
+                const valNextY = this.renderTypeNode(container, prop.type, propIndent + nameWidth, nextY, propPath, 0, searchQuery);
+
+                // If the type was an object and expanded, it grew down.
+                nextY = valNextY;
+              });
+            }
+
+            // Footer
+            const footerGroup = this.createHighlightedLabel('}', currentIndent, nextY, 'return-object-footer', 'start', baseStyle, searchQuery);
+            container.appendChild(footerGroup);
+            nextY += lineHeight;
+          }
+          return nextY;
+        }
+
+        if (resolved.kind === 'enum') {
+          const isExpanded = this.expandedReturns.has(pathPrefix);
+          const name = resolved.type || 'Enum';
+          const arrow = isExpanded ? '▼' : '▶';
+
+          let text = `${arrow} ${name}`;
+          if (isExpanded) text += ' [';
+
+          const g = this.createHighlightedLabel(text, currentIndent, y, 'return-enum', 'start', {
+            ...baseStyle,
+            cursor: 'pointer',
+          }, searchQuery);
+          g.addEventListener('click', (e) => this.toggleReturnExpansion(e, pathPrefix));
+          container.appendChild(g);
+
+          let nextY = y + lineHeight;
+          if (isExpanded) {
+            resolved.members.forEach(m => {
+              const mIndent = currentIndent + indent;
+              const mg = this.createHighlightedLabel(m + ',', mIndent, nextY, 'enum-member', 'start', baseStyle, searchQuery);
+              container.appendChild(mg);
+              nextY += lineHeight;
+            });
+            const fg = this.createHighlightedLabel(']', currentIndent, nextY, 'enum-footer', 'start', baseStyle, searchQuery);
+            container.appendChild(fg);
+            nextY += lineHeight;
+          }
+          return nextY;
+        }
+
+        return y + lineHeight;
+      }
+
+      setupEventListeners() {
+        // Pan
+        this.svg.addEventListener('mousedown', (e) => {
+          if (e.target.tagName !== 'rect' && e.target.tagName !== 'text' && e.target.tagName !== 'path') {
+            this.panState.isPanning = true;
+            this.panState.startX = e.clientX - this.translateX;
+            this.panState.startY = e.clientY - this.translateY;
+            this.svg.style.cursor = 'grabbing';
+          }
+        });
+
+        window.addEventListener('mousemove', (e) => {
+          if (this.panState.isPanning) {
+            this.translateX = e.clientX - this.panState.startX;
+            this.translateY = e.clientY - this.panState.startY;
+            this.render();
+          }
+        });
+
+        window.addEventListener('mouseup', () => {
+          this.panState.isPanning = false;
+          this.svg.style.cursor = 'grab';
+        });
+
+        // Wheel Zoom
+        this.svg.addEventListener('wheel', (e) => {
+          e.preventDefault();
+          // Determine zoom direction
+          const delta = -Math.sign(e.deltaY);
+          const zoomFactor = delta > 0 ? 1.1 : 0.9;
+
+          // Get mouse position relative to SVG
+          const rect = this.svg.getBoundingClientRect();
+          const mouseX = e.clientX - rect.left;
+          const mouseY = e.clientY - rect.top;
+
+          this.updateZoom(zoomFactor, { x: mouseX, y: mouseY });
+        }, { passive: false });
+
+        document.getElementById('btn-zoom-in').addEventListener('click', () => {
+          this.updateZoom(1.2);
+        });
+
+        document.getElementById('btn-zoom-out').addEventListener('click', () => {
+          this.updateZoom(0.6);
+        });
+
+
+        document.getElementById('btn-reset').addEventListener('click', () => {
+          this.scale = 1;
+          this.translateX = 40;
+          this.nodes.forEach(n => n.showDetails = false); // Reset details
+          this.computeLayout(); // Reset layout with compact view
+          this.centerGraph();
+        });
+
+        // Global Key Listener for Search
+        document.addEventListener('keydown', (e) => {
+          const searchInput = document.getElementById('search-input');
+          const isFormElementFocused = document.activeElement.tagName === 'INPUT' ||
+            document.activeElement.tagName === 'SELECT' ||
+            document.activeElement.tagName === 'TEXTAREA';
+
+          if (e.key === 'Escape') {
+            if (searchInput.value !== '') {
+              searchInput.value = '';
+              searchInput.dispatchEvent(new Event('input'));
+              searchInput.blur();
+              return;
+            } else {
+              // Hide all details
+              this.nodes.forEach(n => n.showDetails = false);
+              this.calculateAllNodeDimensions();
+              this.render();
+            }
+          }
+
+          if (!isFormElementFocused && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+            e.preventDefault();
+            searchInput.focus();
+            searchInput.value += e.key;
+            searchInput.dispatchEvent(new Event('input'));
+          }
+        });
+      }
+
+      render() {
+        this.layer.innerHTML = '';
+
+        // Grab search query once
+        const searchInputElement = document.getElementById('search-input');
+        const searchQuery = searchInputElement ? searchInputElement.value : '';
+
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('transform', `translate(${this.translateX}, ${this.translateY}) scale(${this.scale})`);
+        this.layer.appendChild(g);
+
+        // Draw Links
+        this.links.forEach(link => {
+          const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+
+          const x1 = link.source.x + (link.source.width / 2);
+          const y1 = link.source.y;
+          const x2 = link.target.x - (link.target.width / 2);
+          const y2 = link.target.y;
+
+          const dist = Math.abs(x2 - x1);
+          // Curvature depends on distance but maintain standard bezier
+          const cp1x = x1 + dist * 0.5;
+          const cp1y = y1;
+          const cp2x = x2 - dist * 0.5;
+          const cp2y = y2;
+
+          const d = `M${x1},${y1} C${cp1x},${cp1y} ${cp2x},${cp2y} ${x2},${y2}`;
+
+          path.setAttribute('d', d);
+          path.classList.add('link');
+          path.setAttribute('marker-end', 'url(#arrow)');
+          g.appendChild(path);
+        });
+
+        // Draw Nodes
+        // Sort nodes so that expanded ones are drawn last (on top)
+        const sortedNodes = [...this.nodes].sort((a, b) => {
+          if (a.showDetails === b.showDetails) return 0;
+          return a.showDetails ? 1 : -1;
+        });
+
+        sortedNodes.forEach(node => {
+          const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+          group.classList.add('node');
+          group.setAttribute('transform', `translate(${node.x}, ${node.y})`);
+
+          const width = node.width;
+          const height = node.height;
+          const chamfer = 10;
+          const w = width;
+          const h = height;
+          const x = -w / 2;
+          const y = -h / 2;
+          const headerHeight = 80;
+
+          const d = `
+            M ${x + chamfer}, ${y}
+            L ${x + w}, ${y}
+            L ${x + w}, ${y + h - chamfer}
+            L ${x + w - chamfer}, ${y + h}
+            L ${x}, ${y + h}
+            L ${x}, ${y + chamfer}
+            Z
+          `;
+
+          const frame = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          frame.classList.add('frame');
+          frame.setAttribute('d', d);
+
+          const headerD = `
+            M ${x + chamfer}, ${y}
+            L ${x + w}, ${y}
+            L ${x + w}, ${y + headerHeight}
+            L ${x}, ${y + headerHeight}
+            L ${x}, ${y + chamfer}
+            Z
+          `;
+          const headerBg = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          headerBg.classList.add('header-bg');
+          headerBg.setAttribute('d', headerD);
+
+          group.appendChild(frame);
+          group.appendChild(headerBg);
+
+          // Tech Bit
+          const techBit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+          techBit.setAttribute('x', x + w - 20);
+          techBit.setAttribute('y', y);
+          techBit.setAttribute('width', 20);
+          techBit.setAttribute('height', 4);
+          techBit.setAttribute('fill', 'var(--accent-color)');
+          group.appendChild(techBit);
+
+          // Metadata - NO HIGHLIGHT
+          const metaText = `${node.containerName}${node.version && node.version !== 'unknown' ? ' / v' + node.version : ''}`;
+          const metaGroup = this.createHighlightedLabel(metaText, x + 15, y + 25, 'meta-label', 'start', {
+            fontSize: 13,
+            fontFamily: '"Courier New", Courier, monospace',
+            fill: 'var(--text-muted)',
+          }, null);
+          group.appendChild(metaGroup);
+
+          // Node ID (Title) - HIGHLIGHT
+          const mainGroup = this.createHighlightedLabel(node.id, 0, y + 55, 'main-label', 'middle', {
+            fontSize: 28,
+            fontFamily: 'monospace',
+            fill: '#ffffff',
+          }, searchQuery);
+          group.appendChild(mainGroup);
+
+          // Details Toggle Button (Eye Icon or similar)
+          if (node.methods && node.methods.length > 0) {
+            const toggleGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+            toggleGroup.style.cursor = 'pointer';
+
+            const toggleWidth = 80;
+            const toggleHeight = 30;
+            // Center button vertically in header, align right
+            const toggleX = x + w - toggleWidth - 10;
+            const toggleY = y + 10;
+
+            const toggleBg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+            toggleBg.setAttribute('x', toggleX);
+            toggleBg.setAttribute('y', toggleY);
+            toggleBg.setAttribute('width', toggleWidth);
+            toggleBg.setAttribute('height', toggleHeight);
+            toggleBg.setAttribute('rx', 5);
+            toggleBg.setAttribute('ry', 5);
+            toggleBg.setAttribute('fill', 'var(--sidebar-bg)');
+            toggleBg.setAttribute('stroke', 'var(--node-border)');
+
+            const toggleText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            toggleText.setAttribute('x', toggleX + toggleWidth / 2);
+            toggleText.setAttribute('y', toggleY + toggleHeight / 2);
+            toggleText.setAttribute('text-anchor', 'middle');
+            toggleText.setAttribute('dominant-baseline', 'central');
+            toggleText.setAttribute('fill', 'var(--accent-color)');
+            toggleText.style.fontSize = '24px';
+            toggleText.style.fontWeight = 'bold';
+            toggleText.textContent = node.showDetails ? '-' : '+';
+
+            toggleGroup.appendChild(toggleBg);
+            toggleGroup.appendChild(toggleText);
+
+            toggleGroup.addEventListener('click', (e) => {
+              e.stopPropagation();
+              const newState = !node.showDetails;
+              if (newState) {
+                this.nodes.forEach(n => n.showDetails = false);
+              }
+              node.showDetails = newState;
+
+              // Update dimensions but NOT layout positions
+              this.calculateAllNodeDimensions();
+              this.render();
+            });
+
+            group.appendChild(toggleGroup);
+          }
+
+          // Methods
+          const methods = node.methods || [];
+          if (methods.length > 0) {
+            const separator = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            separator.setAttribute('x1', x);
+            separator.setAttribute('x2', x + w);
+            separator.setAttribute('y1', y + headerHeight);
+            separator.setAttribute('y2', y + headerHeight);
+            separator.setAttribute('stroke', 'var(--node-border)');
+            separator.setAttribute('stroke-opacity', '0.5');
+            group.appendChild(separator);
+
+            let currentY = y + headerHeight + 20;
+            const methodLineHeight = 26;
+
+            methods.forEach((method, i) => {
+              const methodName = method.name || method;
+
+              // Method Name - NO HIGHLIGHT
+              const mGroup = this.createHighlightedLabel(`+ ${methodName}`, x + 15, currentY, 'method-label', 'start', {
+                fontSize: 16,
+                fontFamily: '"Courier New", Courier, monospace',
+                fill: 'var(--text-muted)',
+                pointerEvents: 'none',
+              }, null);
+              group.appendChild(mGroup);
+
+              if (node.showDetails && typeof method === 'object') {
+                // Definition - NO HIGHLIGHT
+                if (method.definition) {
+                  const nameWidthApprox = this.getExactTextWidth(`+ ${methodName}`, '"Courier New", Courier, monospace', 16) + 15;
+                  const defGroup = this.createHighlightedLabel(method.definition, x + 15 + nameWidthApprox, currentY, 'method-def', 'start', {
+                    fontSize: 16,
+                    fontFamily: 'Consolas, monospace',
+                    fill: '#8b949e',
+                  }, null);
+                  group.appendChild(defGroup);
+                }
+
+                // Return Structure
+                if (method.returnStructure) {
+                  const rootPath = `${node.id}-${i}`;
+                  currentY = this.renderTypeNode(group, method.returnStructure, x + 30, currentY + 20, rootPath, 0, searchQuery);
+                } else {
+                  currentY += 15;
+                }
+                currentY += 5;
+              } else {
+                // Standard view (no details)
+                currentY += methodLineHeight;
+              }
+            });
+          }
+
+          // Mouse Events
+          group.addEventListener('mousedown', (e) => this.onNodeMouseDown(e, node));
+          group.addEventListener('click', (e) => this.onNodeClick(e, node));
+
+          g.appendChild(group);
+        });
+      }
+    }
+
+    window.onload = () => {
+      new GraphVis();
+    };
+
+  </script>
+</body>
+
+</html>
